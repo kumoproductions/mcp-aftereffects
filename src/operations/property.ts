@@ -35,6 +35,7 @@ registerOp({
             if (_layers.length === 0) return { ok: false, error: "no layers matched" };
             var _propPath = ${jsxVal(args.property)};
             var _results = [];
+            var _failed = 0;
             for (var _li = 0; _li < _layers.length; _li++) {
                 var _layer = _layers[_li];
                 try {
@@ -48,10 +49,11 @@ registerOp({
                     var _wr = AE.writeValue(_node, ${jsxVal(args.value)});
                     _results.push({ name: _layer.name, ok: true, separated: _wr.separated });
                 } catch(e) {
+                    _failed++;
                     _results.push({ name: _layer.name, ok: false, error: AE.errText(e).substring(0, 50) });
                 }
             }
-            return { ok: true, count: _results.length, layers: _results };
+            return { ok: _failed === 0, error: _failed === 0 ? null : (_failed + " of " + _results.length + " layers failed"), count: _results.length, layers: _results };
         `;
   },
 });

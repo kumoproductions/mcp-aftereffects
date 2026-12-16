@@ -116,7 +116,7 @@ registerOp({
       name: "path",
       type: "string",
       description:
-        "Absolute destination FOLDER (the filename comes from the template name). Omit to save into the user's Motion Graphics Templates folder. Save the project first — a dirty project triggers a save prompt.",
+        "Absolute destination FOLDER (the filename comes from the template name). Omit to save into the user's Motion Graphics Templates folder. Save the project first — a dirty project triggers a save prompt, and a prompt is cancelled while a call runs, which stops the export. The result carries the API's return value as apiReturn.",
       required: false,
     },
     {
@@ -134,13 +134,44 @@ registerOp({
                 return { ok: false, error: "exportAsMotionGraphicsTemplate needs AE 15.0+" };
             }
             var _path = ${jsxVal(args.path ?? null)};
+            // Read everything off the comp BEFORE exporting: the export
+            // invalidates the CompItem reference (verified on AE 27.0.1).
+            var _tplName = AE.safeGet(function () { return _comp.motionGraphicsTemplateName; }, null);
+            var _ctrlCount = AE.safeGet(function () { return _comp.motionGraphicsTemplateControllerCount; }, null);
+            if (_ctrlCount === 0) {
+                // AE answers this case with a modal warning, which is
+                // suppressed here, and a bare false.
+                return { ok: false, error: "the template has no controllers — After Effects exports nothing until at least one property is added (egp.add_property)", templateName: _tplName, path: _path };
+            }
+            // After Effects asks "The project needs to be saved first. Do you
+            // want to save it?" (verified on 27.0.1); the prompt is cancelled
+            // while a call runs, and the export returns a bare false.
+            if (!app.project.file || app.project.dirty) {
+                return { ok: false, error: "the project has unsaved changes — save it first (ae_save_project); After Effects does not export a template from an unsaved project", templateName: _tplName, path: _path };
+            }
+            var _file = (_path !== null && _tplName) ? new File(_path + "/" + _tplName + ".mogrt") : null;
+            var _startedAt = new Date().getTime();
             var _res = false;
             if (_path !== null) {
                 _res = _comp.exportAsMotionGraphicsTemplate(${jsxVal(args.overwrite !== false)}, _path);
             } else {
                 _res = _comp.exportAsMotionGraphicsTemplate(${jsxVal(args.overwrite !== false)});
             }
-            return { ok: _res === true, templateName: AE.safeGet(function () { return _comp.motionGraphicsTemplateName; }, null), path: _path };
+            // The return value is not the whole story: a call has been seen
+            // to return false although the file was written (AE 27.0). A file
+            // written by THIS call counts as success; 2 s of slack covers
+            // filesystems that round modification times down.
+            var _written = AE.safeGet(function () {
+                return _file !== null && _file.exists && _file.modified.getTime() >= _startedAt - 2000;
+            }, false);
+            var _out = { ok: _res === true || _written, apiReturn: _res, templateName: _tplName, path: _path };
+            if (_written) _out.file = _file.fsName;
+            if (_res !== true && _written) {
+                _out.warning = "exportAsMotionGraphicsTemplate did not return true, but the file was written by this call";
+            } else if (_res !== true) {
+                _out.error = "After Effects did not export the template (exportAsMotionGraphicsTemplate returned " + String(_res) + ") and gives no reason. One known cause: a prompt is answered with Cancel while a call runs, which stops the export, and a text layer using a font that is not from Adobe Fonts raises one. Exporting from the Essential Graphics panel shows whatever After Effects objects to.";
+            }
+            return _out;
         `;
   },
 });

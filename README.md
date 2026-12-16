@@ -5,7 +5,7 @@
 [![CI](https://github.com/kumoproductions/mcp-aftereffects/actions/workflows/ci.yml/badge.svg)](https://github.com/kumoproductions/mcp-aftereffects/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D24-informational)](package.json)
-[![After Effects](https://img.shields.io/badge/After%20Effects-2024%E2%80%932026-informational)](https://www.adobe.com/products/aftereffects.html)
+[![After Effects](https://img.shields.io/badge/After%20Effects-2024%E2%80%932027-informational)](https://www.adobe.com/products/aftereffects.html)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-informational)](#requirements)
 
 English | [日本語](./README.ja.md)
@@ -16,7 +16,7 @@ You can connect MCP-compatible clients such as Claude Code or Claude Desktop to 
 
 There is no need to provide detailed instructions on how to operate After Effects. Simply explain what you want to achieve in natural language, and the AI will check the project status and perform the necessary operations.
 
-**Windows / macOS · After Effects 2024–2026 · Node.js 24+**
+**Windows / macOS · After Effects 2024–2027 · Node.js 24+**
 
 > [!CAUTION]
 > **This tool directly manipulates After Effects projects via AI.**
@@ -57,7 +57,7 @@ Even for complex tasks, the AI can combine necessary operations while checking t
 ## Requirements
 
 - Windows or macOS
-- Adobe After Effects 2024 / 2025 / 2026
+- Adobe After Effects 2024 / 2025 / 2026 / 2027
 - Node.js 24 or higher
 - MCP-compatible client (Claude Code, Claude Desktop, etc.)
 
@@ -144,13 +144,25 @@ In some environments, such as when After Effects is installed in a non-standard 
 
 If After Effects is not in the standard installation path, you can specify the executable location using `AE_MCP_EXE`.
 
-By default, it automatically searches for After Effects in the order of 2026 → 2025 → 2024.
+By default, it looks in the standard install location and uses the newest After Effects release it finds there.
 
 ### Limiting Operation Scope
 
 Using `AE_MCP_ALLOW_CATEGORIES`, you can restrict the types of operations permitted for the AI.
 
 For example, you can limit permissions to only keyframe-related operations depending on your use case.
+
+### Resident Agent (Recommended on Windows)
+
+Out of the box, every call starts `AfterFX.exe -r` to hand a script to the running After Effects. On Windows that brings After Effects to the front on each call, and a call After Effects does not pick up within a few seconds is dropped with `NO_INSTANCE`.
+
+The resident agent runs inside After Effects instead and starts no process: After Effects stays in the background, and calls usually answer in well under a second. It is worth installing even if you only ever run one After Effects:
+
+```bash
+npx @kumoproductions/mcp-aftereffects install-agent
+```
+
+The next section describes what it installs and how instances are addressed.
 
 ### Multiple After Effects Instances
 
@@ -233,6 +245,8 @@ Please check the following:
 ### `NO_INSTANCE`
 
 The call had no After Effects to go to. Either every running After Effects was started with `-m` and the agent is not installed (see [Multiple After Effects Instances](#multiple-after-effects-instances)), the instance named by `AE_MCP_INSTANCE` / `instance` is not running or is stuck in a dialog, or several agents are live and none was named. The error lists what is live.
+
+On Windows without the agent, this is also what a call returns when After Effects did not take the launched script in time, for example while it was busy. The call is dropped, not run later. After such a call After Effects may open with its crash-recovery dialog at the next launch (reported on After Effects 25.1); choose Continue. Installing the [resident agent](#resident-agent-recommended-on-windows) avoids the launch altogether.
 
 ### `DIALOG_OPEN` — After Effects Is Showing a Dialog
 

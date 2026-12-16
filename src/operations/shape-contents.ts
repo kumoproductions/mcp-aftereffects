@@ -46,9 +46,13 @@ registerOp({
             if (_layers.length === 0) return { ok: false, error: "no layers matched" };
             var _opts = { time: ${jsxVal(args.time ?? null)}, includeStroke: ${jsxVal(args.includeStroke !== false)} };
             var _out = [];
+            // Layers that are not shape layers are skipped, not failed: with
+            // layer: "all" a mixed comp is the normal case. The call fails
+            // only when it found no shape layer at all.
+            var _skipped = 0;
             for (var _li = 0; _li < _layers.length; _li++) {
                 var _l = _layers[_li];
-                if (!(_l instanceof ShapeLayer)) { _out.push({ index: _l.index, name: _l.name, ok: false, error: "not a shape layer" }); continue; }
+                if (!(_l instanceof ShapeLayer)) { _skipped++; _out.push({ index: _l.index, name: _l.name, skipped: "not a shape layer" }); continue; }
                 var _contents = _l.property("Contents");
                 var _groups = [];
                 for (var _gi = 1; _gi <= _contents.numProperties; _gi++) {
@@ -61,7 +65,8 @@ registerOp({
                 }
                 _out.push({ index: _l.index, name: _l.name, ok: true, layer: AE.shapeLayerBounds(_l, _opts), groups: _groups });
             }
-            return { ok: true, count: _out.length, layers: _out };
+            if (_skipped === _out.length) return { ok: false, error: "none of the " + _out.length + " matched layers is a shape layer", layers: _out };
+            return { ok: true, count: _out.length, skipped: _skipped, layers: _out };
         `;
   },
 });
@@ -113,15 +118,20 @@ registerOp({
             if (_target !== "fill" && _target !== "stroke" && _target !== "both") return { ok: false, error: "target must be fill|stroke|both" };
             var _opts = { target: _target, color: ${jsxVal(args.color ?? null)}, map: ${jsxVal(args.map ?? null)}, tolerance: ${jsxVal(args.tolerance ?? 0.01)} };
             var _out = [];
+            // Layers that are not shape layers are skipped, not failed: with
+            // layer: "all" a mixed comp is the normal case. The call fails
+            // only when it found no shape layer at all.
+            var _skipped = 0;
             var _total = 0;
             for (var _li = 0; _li < _layers.length; _li++) {
                 var _l = _layers[_li];
-                if (!(_l instanceof ShapeLayer)) { _out.push({ index: _l.index, name: _l.name, ok: false, error: "not a shape layer" }); continue; }
+                if (!(_l instanceof ShapeLayer)) { _skipped++; _out.push({ index: _l.index, name: _l.name, skipped: "not a shape layer" }); continue; }
                 var _r = AE.recolorContents(_l.property("Contents"), _opts);
                 _total += _r.changed;
                 _out.push({ index: _l.index, name: _l.name, ok: true, changed: _r.changed, visited: _r.visited });
             }
-            return { ok: true, changed: _total, layers: _out };
+            if (_skipped === _out.length) return { ok: false, error: "none of the " + _out.length + " matched layers is a shape layer", layers: _out };
+            return { ok: true, changed: _total, skipped: _skipped, layers: _out };
         `;
   },
 });
@@ -166,9 +176,13 @@ registerOp({
             var _t = ${jsxVal(args.time ?? null)};
             var _withXf = ${jsxVal(args.includeLayerTransform === true)};
             var _out = [];
+            // Layers that are not shape layers are skipped, not failed: with
+            // layer: "all" a mixed comp is the normal case. The call fails
+            // only when it found no shape layer at all.
+            var _skipped = 0;
             for (var _li = 0; _li < _layers.length; _li++) {
                 var _l = _layers[_li];
-                if (!(_l instanceof ShapeLayer)) { _out.push({ index: _l.index, name: _l.name, ok: false, error: "not a shape layer" }); continue; }
+                if (!(_l instanceof ShapeLayer)) { _skipped++; _out.push({ index: _l.index, name: _l.name, skipped: "not a shape layer" }); continue; }
                 var _contents = _l.property("Contents");
                 var _canon = AE.canonicalGroup(_contents, _prec, _t);
                 if (_withXf) _canon += "|xf:" + AE.canonicalGroup(_l.property("Transform"), _prec, _t);
@@ -179,7 +193,8 @@ registerOp({
                 }
                 _out.push({ index: _l.index, name: _l.name, ok: true, signature: AE.hashString(_canon), groups: _groups });
             }
-            return { ok: true, count: _out.length, layers: _out };
+            if (_skipped === _out.length) return { ok: false, error: "none of the " + _out.length + " matched layers is a shape layer", layers: _out };
+            return { ok: true, count: _out.length, skipped: _skipped, layers: _out };
         `;
   },
 });

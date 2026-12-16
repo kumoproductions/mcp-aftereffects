@@ -7,6 +7,11 @@
 //   - render.set_output unknown-template warnings carry the available list
 //   - AE.setEase / AE.rect eval helpers
 //   - ae_render_frame `times` renders several frames in one call
+// and for the 0.3.3 ones:
+//   - shape.add_repeater sets Start/End Opacity
+//   - a layer that failed makes property.set (and the batch around it) fail
+//   - the queue renders twice in one session, outside the undo group
+//   - shape operations skip non-shape layers instead of failing on them
 //
 // SESSION-MUTATING: swaps the open project for a disposable one and restores
 // it afterwards. Requires AE_MCP_E2E=1 on top of AE being reachable.
@@ -295,5 +300,166 @@ describe("e2e feedback fixes", () => {
       transport,
     );
     expect(extractError(both).code).toBe("INVALID_ARGS");
+  });
+
+  it("shape.add_repeater sets Start and End Opacity", async (ctx) => {
+    if (!ready || !transport) return ctx.skip();
+    const made = await transport.execute({
+      code: `
+        var comp = AE.findCompByNameOrId("fx_comp");
+        var sl = comp.layers.addShape();
+        sl.name = "fx_repeat";
+        var g = sl.property("Contents").addProperty("ADBE Vector Group");
+        g.property("Contents").addProperty("ADBE Vector Shape - Rect");
+        return { ok: true };
+      `,
+      label: "fx_repeat_fixture",
+    });
+    expect(made.ok, made.error ?? undefined).toBe(true);
+
+    extractStructured(
+      await doTool.handler(
+        {
+          operation: "shape.add_repeater",
+          args: {
+            comp: "fx_comp",
+            layer: "fx_repeat",
+            groupIndex: 1,
+            copies: 4,
+            startOpacity: 90,
+            endOpacity: 20,
+          },
+        },
+        transport,
+      ),
+    );
+    const read = await transport.execute({
+      code: `
+        var comp = AE.findCompByNameOrId("fx_comp");
+        var xf = AE.propertyAtPath(comp.layer("fx_repeat"), ["Contents", 1, "Contents", "Repeater 1", "Transform"]);
+        return { start: xf.property("Start Opacity").value, end: xf.property("End Opacity").value };
+      `,
+      label: "fx_repeat_read",
+    });
+    expect(read.ok, read.error ?? undefined).toBe(true);
+    expect(read.result).toEqual({ start: 90, end: 20 });
+  });
+
+  it("a layer that failed fails property.set, alone and inside a batch", async (ctx) => {
+    if (!ready || !transport) return ctx.skip();
+    // "all" reaches the shape layer (no such effect) as well as the solid.
+    const args = {
+      comp: "fx_comp",
+      layer: "all",
+      property: ["Transform", "No Such Property"],
+      value: 1,
+    };
+    const alone = extractError(
+      await doTool.handler({ operation: "property.set", args }, transport),
+    );
+    expect(alone.code).toBe("OPERATION_FAILED");
+    expect(alone.message).toMatch(/of \d+ layers failed/);
+    const layers = (alone.details as { result: { layers: Array<{ ok: boolean }> } }).result.layers;
+    expect(layers.every((l) => l.ok === false)).toBe(true);
+
+    const batch = extractError(
+      await doTool.handler(
+        {
+          operation: "batch.run",
+          args: {
+            stopOnError: true,
+            ops: [
+              { operation: "property.set", args },
+              {
+                operation: "layer.create_null",
+                args: { comp: "fx_comp", name: "fx_after_failure" },
+              },
+            ],
+          },
+        },
+        transport,
+      ),
+    );
+    expect(batch.code).toBe("OPERATION_FAILED");
+    const results = (batch.details as { result: { failed: number; results: unknown[] } }).result
+      .results;
+    expect(results[1], "stopOnError must stop at the failed layer").toEqual({ skipped: true });
+  });
+
+  it("the queue renders twice in one session and leaves the undo stack balanced", async (ctx) => {
+    if (!ready || !transport) return ctx.skip();
+    const stamp = Date.now();
+    for (const n of [1, 2]) {
+      const outPath = path
+        .join(E2E_SCRATCH_DIR, `rq_twice_${stamp}`, `out_${n}.avi`)
+        .replace(/\\/g, "/");
+      // One batch = one request = one undo group around the render.
+      const res = extractStructured<{
+        result: { results: Array<{ ok: boolean }>; failed: number };
+      }>(
+        await doTool.handler(
+          {
+            operation: "batch.run",
+            args: {
+              ops: [
+                { operation: "render.clear_queue", args: {} },
+                {
+                  operation: "render.add_to_queue",
+                  args: { comp: "fx_comp", outputPath: outPath },
+                },
+                {
+                  operation: "render.set_output",
+                  args: { timeSpanStart: 0, timeSpanDuration: 1 / 30 },
+                },
+                { operation: "render.start", args: {} },
+                { operation: "render.clear_queue", args: {} },
+              ],
+            },
+            timeoutMs: 180_000,
+          },
+          transport,
+        ),
+      );
+      expect(res.result.failed, `render ${n}`).toBe(0);
+      // The output module's format decides the extension, not the path given.
+      const written = (await fs.readdir(path.dirname(outPath))).filter((f) =>
+        f.startsWith(`out_${n}.`),
+      );
+      expect(written, `render ${n} output`).toHaveLength(1);
+    }
+    // With the render inside the undo group, this undo stopped at an "Undo
+    // group mismatch, will attempt to fix" modal (DIALOG_OPEN), and scripting
+    // stayed blocked until someone closed it.
+    const undone = extractStructured<{ result: { undone: number } }>(
+      await doTool.handler({ operation: "project.undo", args: { count: 1 } }, transport),
+    );
+    expect(undone.result.undone).toBe(1);
+    const dialogs = extractStructured<{ result: { dialogs: unknown[] } }>(
+      await doTool.handler({ operation: "instance.dialogs" }, transport),
+    );
+    expect(dialogs.result.dialogs).toEqual([]);
+  });
+
+  it("shape operations skip layers that are not shape layers", async (ctx) => {
+    if (!ready || !transport) return ctx.skip();
+    const all = extractStructured<{
+      result: { ok: boolean; skipped: number; layers: Array<{ name: string; skipped?: string }> };
+    }>(
+      await doTool.handler(
+        { operation: "shape.signature", args: { comp: "fx_comp", layer: "all" } },
+        transport,
+      ),
+    );
+    expect(all.result.skipped).toBeGreaterThan(0);
+    expect(all.result.layers.find((l) => l.name === "fx_solid")?.skipped).toBe("not a shape layer");
+    expect(all.result.layers.find((l) => l.name === "fx_repeat")?.skipped).toBeUndefined();
+
+    const none = extractError(
+      await doTool.handler(
+        { operation: "shape.signature", args: { comp: "fx_comp", layer: "fx_solid" } },
+        transport,
+      ),
+    );
+    expect(none.message).toContain("none of the 1 matched layers is a shape layer");
   });
 });

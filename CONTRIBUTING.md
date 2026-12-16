@@ -5,7 +5,7 @@ Thanks for your interest. This project connects Adobe After Effects to MCP clien
 ## Prerequisites
 
 - **Node.js** >= 24
-- **Adobe After Effects** 2024–2026 — required only when running E2E tests. Windows and macOS (the transport launches the dispatcher via `AfterFX.exe -r` / `osascript`).
+- **Adobe After Effects** 2024–2027 — required only when running E2E tests. Windows and macOS (the transport launches the dispatcher via `AfterFX.exe -r` / `osascript`).
 - **Git** with `core.autocrlf` unset or set to `input` (repo enforces LF via `.gitattributes`)
 
 ```bash

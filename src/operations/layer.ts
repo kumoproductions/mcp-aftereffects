@@ -600,13 +600,16 @@ registerOp({
             var _layers = AE.resolveLayers(_comp, ${jsxVal(args.layer)});
             if (_layers.length === 0) return { ok: false, error: "no layers matched" };
             var _results = [];
+            var _failed = 0;
             for (var _li = 0; _li < _layers.length; _li++) {
                 var _l = _layers[_li];
                 var _w = [];
                 ${lines.join("\n")}
-                _results.push({ name: _l.name, warnings: _w });
+                // A warning here is a property that was NOT set.
+                if (_w.length > 0) _failed++;
+                _results.push({ name: _l.name, ok: _w.length === 0, warnings: _w });
             }
-            return { ok: true, count: _results.length, layers: _results };
+            return { ok: _failed === 0, error: _failed === 0 ? null : (_failed + " of " + _results.length + " layers failed"), count: _results.length, layers: _results };
         `;
   },
 });

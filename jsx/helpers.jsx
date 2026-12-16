@@ -939,6 +939,38 @@ AE.ensureParentDir = function (pathOrFile) {
     return f;
 };
 
+// ---------- Render queue ----------
+
+// Render the queue, outside the request's undo group.
+//
+// `renderQueue.render()` inside an undo group leaves After Effects' undo stack
+// unbalanced: a plain script that renders between beginUndoGroup and
+// endUndoGroup gets "Undo group mismatch, will attempt to fix" as a modal once
+// it returns (verified on AE 27.0.1; reported on 25.1, where later renders in
+// the session then failed until a restart). Every request runs inside one
+// group, so the group is closed for the render and reopened under the same
+// label afterwards: what ran before the render and what runs after it become
+// two undo steps instead of one. A render changes nothing undoable itself.
+//
+// Use this instead of calling `app.project.renderQueue.render()` directly,
+// in eval.run code too.
+AE.renderQueue = function () {
+    var rq = app.project.renderQueue;
+    var group = null;
+    try { group = (typeof AE_MCP !== "undefined" && AE_MCP.undoGroup && AE_MCP.undoGroup.open) ? AE_MCP.undoGroup : null; } catch (eGrp) { group = null; }
+    if (group === null) {
+        rq.render();
+        return;
+    }
+    app.endUndoGroup();
+    try {
+        rq.render();
+    } finally {
+        // The caller's finally closes the group again; it must be open by then.
+        app.beginUndoGroup(group.label);
+    }
+};
+
 // ---------- Composition marker serialization ----------
 
 AE.serializeCompMarkers = function (comp) {

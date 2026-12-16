@@ -290,6 +290,10 @@ AE_MCP.serveRequest = function (requestFile, mailboxDir, logPath) {
         if (wantUndoGroup) {
             app.beginUndoGroup(undoLabel);
             undoOpen = true;
+            // Published so code that must run OUTSIDE a group (a queue
+            // render, see AE.renderQueue in helpers.jsx) can close this one
+            // and reopen it under the same label.
+            AE_MCP.undoGroup = { open: true, label: undoLabel };
         }
 
         // User code is a function body. Convention: `return <JSON-serializable>;`
@@ -316,6 +320,7 @@ AE_MCP.serveRequest = function (requestFile, mailboxDir, logPath) {
             if (eExec && eExec.line !== undefined && eExec.line !== null) response.line = Number(eExec.line);
         } catch (eLine) { /* line stays null */ }
     } finally {
+        AE_MCP.undoGroup = null;
         if (undoOpen) {
             try { app.endUndoGroup(); } catch (eEnd) { /* ignore */ }
         }

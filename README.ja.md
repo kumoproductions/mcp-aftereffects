@@ -11,7 +11,7 @@ Claude Code や Claude Desktop などの MCP 対応クライアントから、�
 After Effects の操作方法を細かく指示する必要はありません。
 やりたいことを自然な言葉で伝えるだけで、AI がプロジェクトの状態を確認し、必要な操作を行います。
 
-**Windows / macOS · After Effects 2024–2026 · Node.js 24+**
+**Windows / macOS · After Effects 2024–2027 · Node.js 24+**
 
 > [!CAUTION]
 > **このツールは After Effects のプロジェクトを AI から直接操作します。**
@@ -52,7 +52,7 @@ mcp-aftereffects を使うと、AI に After Effects の作業を依頼できま
 ## 動作要件
 
 - Windows または macOS
-- Adobe After Effects 2024 / 2025 / 2026
+- Adobe After Effects 2024 / 2025 / 2026 / 2027
 - Node.js 24 以上
 - MCP 対応クライアント（Claude Code、Claude Desktop など）
 
@@ -139,13 +139,25 @@ After Effects が標準とは異なる場所にインストールされている
 
 After Effects が標準のインストール場所にない場合は、`AE_MCP_EXE` で実行ファイルの場所を指定できます。
 
-通常は After Effects 2026 → 2025 → 2024 の順に自動で検索されます。
+通常は、標準のインストール場所にある After Effects のうち、最も新しいリリースが自動で使われます。
 
 ### 操作範囲を制限する
 
 `AE_MCP_ALLOW_CATEGORIES` を使用すると、AI に許可する操作の種類を制限できます。
 
 たとえば、キーフレーム関連の操作だけを許可するなど、用途に応じて権限を絞ることができます。
+
+### 常駐エージェント（Windows では推奨）
+
+標準の状態では、呼び出しのたびに `AfterFX.exe -r` を起動して、動いている After Effects にスクリプトを渡します。Windows ではそのたびに After Effects が前面に出ます。また、After Effects が数秒以内にスクリプトを受け取らなかった呼び出しは `NO_INSTANCE` で破棄されます。
+
+常駐エージェントは After Effects の中で動き、プロセスを起動しません。After Effects は背面のままで、呼び出しもたいてい 1 秒未満で返ります。After Effects を 1 つしか使わない場合でも、インストールをおすすめします。
+
+```bash
+npx @kumoproductions/mcp-aftereffects install-agent
+```
+
+インストールされるものと、インスタンスの指定方法は次の節で説明します。
 
 ### 複数の After Effects インスタンスを扱う
 
@@ -228,6 +240,8 @@ mcp-aftereffects には、通常の操作では対応できない処理のため
 ### `NO_INSTANCE` になる
 
 呼び出しの宛先になる After Effects がありません。動いている After Effects がすべて `-m` 起動でエージェント未インストール（[複数の After Effects インスタンスを扱う](#複数の-after-effects-インスタンスを扱う) を参照）、`AE_MCP_INSTANCE` や `instance` で指定したインスタンスが動いていない、あるいはダイアログで止まっている、複数のエージェントが動いていて名前の指定がない、のいずれかです。エラーに動いているインスタンスの一覧が出ます。
+
+Windows でエージェントを使っていない場合は、起動したスクリプトを After Effects が時間内に受け取らなかったとき（処理中だったときなど）にも、このエラーになります。その呼び出しは破棄され、あとから実行されることはありません。こうした呼び出しのあと、次回の起動時に After Effects がクラッシュ復旧のダイアログを出すことがあります（After Effects 25.1 での報告）。その場合は「続行」を選んでください。[常駐エージェント](#常駐エージェントwindows-では推奨)を入れておけば、スクリプトの起動そのものがなくなります。
 
 ### `DIALOG_OPEN` になる（After Effects がダイアログを出している）
 

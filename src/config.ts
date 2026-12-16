@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -211,38 +211,70 @@ export function runtimeDirWarnings(): string[] {
   return warnings.filter((w) => w !== null);
 }
 
-const DEFAULT_AE_PATHS_WIN32 = [
-  "C:/Program Files/Adobe/Adobe After Effects 2026/Support Files/AfterFX.exe",
-  "C:/Program Files/Adobe/Adobe After Effects 2025/Support Files/AfterFX.exe",
-  "C:/Program Files/Adobe/Adobe After Effects 2024/Support Files/AfterFX.exe",
-];
+/** Where the yearly releases install: `<root>/Adobe After Effects <year>/…`. */
+const AE_INSTALL_ROOT_WIN32 = "C:/Program Files/Adobe";
+const AE_INSTALL_ROOT_DARWIN = "/Applications";
 
-const DEFAULT_AE_PATHS_DARWIN = [
-  "/Applications/Adobe After Effects 2026/Adobe After Effects 2026.app",
-  "/Applications/Adobe After Effects 2025/Adobe After Effects 2025.app",
-  "/Applications/Adobe After Effects 2024/Adobe After Effects 2024.app",
-];
+/**
+ * Releases probed even when the install root cannot be listed (permissions, a
+ * sandboxed client). The listing below is what finds a release newer than
+ * this package; these keep the old behaviour as a floor.
+ */
+const KNOWN_AE_YEARS = [2027, 2026, 2025, 2024];
+
+function aeExecutableFor(root: string, year: number, platform: NodeJS.Platform): string {
+  const dir = `${root}/Adobe After Effects ${year}`;
+  return platform === "darwin"
+    ? `${dir}/Adobe After Effects ${year}.app`
+    : `${dir}/Support Files/AfterFX.exe`;
+}
+
+/**
+ * Candidate After Effects executables, newest release first. The release
+ * folders are read off disk, so a release that shipped after this package is
+ * found without a code change. A folder is only a candidate: uninstalling
+ * leaves `Adobe After Effects <year>` behind without the executable, and the
+ * caller checks each path. Beta builds (`Adobe After Effects (Beta)`) are not
+ * picked up; point AE_MCP_EXE at one to use it.
+ */
+export function defaultAePaths(
+  platform: NodeJS.Platform = process.platform,
+  root: string = platform === "darwin" ? AE_INSTALL_ROOT_DARWIN : AE_INSTALL_ROOT_WIN32,
+): string[] {
+  const years = new Set<number>(KNOWN_AE_YEARS);
+  try {
+    for (const name of readdirSync(root)) {
+      const match = /^Adobe After Effects (\d{4})$/.exec(name);
+      if (match) years.add(Number(match[1]));
+    }
+  } catch {
+    // Unreadable root: the known years are still probed.
+  }
+  return [...years].sort((a, b) => b - a).map((year) => aeExecutableFor(root, year, platform));
+}
 
 /**
  * Locate After Effects — AfterFX.exe on Windows, the .app bundle on macOS.
  * Honors AE_MCP_EXE (and the legacy AE_EXE name) first so the user can
- * override without editing source, then probes the default install paths for
- * AE 2026 → 2025 → 2024.
+ * override without editing source, then probes the default install location,
+ * newest release first.
  */
-export function resolveAfterFxPath(platform: NodeJS.Platform = process.platform): string {
+export function resolveAfterFxPath(
+  platform: NodeJS.Platform = process.platform,
+  root?: string,
+): string {
   for (const env of [process.env.AE_MCP_EXE, process.env.AE_EXE]) {
     if (env && existsSync(env)) return env;
   }
-  const candidates = platform === "darwin" ? DEFAULT_AE_PATHS_DARWIN : DEFAULT_AE_PATHS_WIN32;
-  for (const candidate of candidates) {
+  for (const candidate of defaultAePaths(platform, root)) {
     if (existsSync(candidate)) return candidate;
   }
   throw new Error(
     platform === "darwin"
       ? "Could not locate After Effects. Set the AE_MCP_EXE env var to the .app bundle, e.g. " +
-          '"/Applications/Adobe After Effects 2026/Adobe After Effects 2026.app"'
+          '"/Applications/Adobe After Effects 2027/Adobe After Effects 2027.app"'
       : "Could not locate AfterFX.exe. Set the AE_MCP_EXE env var to the full path, e.g. " +
-          '"C:/Program Files/Adobe/Adobe After Effects 2026/Support Files/AfterFX.exe"',
+          '"C:/Program Files/Adobe/Adobe After Effects 2027/Support Files/AfterFX.exe"',
   );
 }
 

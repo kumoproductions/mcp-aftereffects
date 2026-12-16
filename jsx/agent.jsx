@@ -48,6 +48,15 @@
 #include "serve.jsx"
 
 (function agentEntry() {
+    // aerender runs the Startup folder too (verified on AE 27.0.1 for Windows,
+    // and under Wine): without this, every render started a second agent on
+    // the same mailbox, registered as an instance nobody can talk to, for as
+    // long as the render ran. `app.isUISuppressed` is what is true there;
+    // `app.isRenderEngine` stays false for aerender.
+    try {
+        if (app.isUISuppressed === true) return;
+    } catch (eUi) { /* property missing: an interactive After Effects */ }
+
     var AGENT_VERSION = 1;
     var TICK_MS = 250;
     var HEARTBEAT_MS = 1000;

@@ -7,9 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`AE.renderQueue()`** renders the queue from `eval.run` code. Use it instead of `app.project.renderQueue.render()` (see the render fix below).
+
+### Changed
+
+- **A layer that failed now fails the call.** `property.set`, `transform.set` and `layer.set_props` returned `ok: true` when they failed on some of the layers they were pointed at; the failure was only visible inside the `layers` list. They now fail with `N of M layers failed`, as `keyframe.apply`, `layer.set_anchor` and `layer.set_timing` already did. The layers that could be changed are still changed, and the per-layer results come back in the error's `details.result`. `transform.set` and `layer.set_props` entries carry an `ok` flag next to `warnings`.
+- **`shape.recolor`, `shape.group_bounds` and `shape.signature` skip layers that are not shape layers.** Such a layer used to come back as `{ ok: false, error: "not a shape layer" }` inside a successful result; it is now `{ skipped: "not a shape layer" }`, with a `skipped` count on the result, so `layer: "all"` works on a mixed comp, also inside a `batch.run`. The call fails when none of the matched layers is a shape layer.
+- **The README recommends the resident agent on Windows even for a single After Effects.** Without it every call launches `AfterFX.exe -r`, which brings After Effects to the front and can be dropped with `NO_INSTANCE` when After Effects does not take the script in time.
+
 ### Fixed
 
-- **`batch.run` counts a child that failed on a layer.** Operations that report per layer (`property.set`, `transform.set` and the other ops returning a `layers` list) return `ok: true` even when a layer in that list came back `ok: false`, so a batch reported `failed: 0` and `stopOnError` carried on past the failure. The batch now counts such a child as failed, which sets `ok: false`, the error text and `failed`, and stops the batch under `stopOnError`. Child results are returned unchanged.
+- **After Effects 2027 is found automatically.** The search covered 2024 to 2026 only, so a default install of 2027 ended in `AE_NOT_FOUND` unless `AE_MCP_EXE` was set. The installed releases are now read from the standard install location and the newest one is used, so future releases are found too. A release folder left behind by an uninstall is skipped.
+- **`shape.add_repeater` with `startOpacity` or `endOpacity`** failed with "null is not an object" and left a half-configured repeater on the layer. Both opacities are set now.
+- **Queue renders no longer run inside the undo group.** A render inside an undo group unbalances After Effects' undo stack. After `render.start` or `render.variants`, the next undo stopped at an "Undo group mismatch, will attempt to fix" dialog, which blocks every call until it is closed (reproduced on After Effects 27.0.1); on 25.1 every render after the first was reported to fail until After Effects restarted. Both operations now close the call's undo group for the render and reopen it afterwards, so in a `batch.run` the steps before and after a render are separate undo steps.
+- **`batch.run` counts a child that failed on a layer.** When a child operation failed only on some of its layers, the batch reported `failed: 0` and `stopOnError` carried on past the failure. The batch now counts such a child as failed, which sets `ok: false`, the error text and `failed`, and stops the batch under `stopOnError`. Child results are returned unchanged.
+- **aerender no longer starts the resident agent.** aerender runs the `Scripts/Startup` folder too, so with the agent installed every command-line render registered a second instance that nothing could address, for as long as the render ran.
+- **`egp.export_mogrt` says more when nothing was exported.** A failed export came back as a bare `ok: false`. A template with no controllers and a project with unsaved changes are now refused with that reason (After Effects answers both with a prompt, which is cancelled while a call runs). Any other failure carries the API's own return value (`apiReturn`) and names one known cause, a cancelled font prompt. A file written by the call counts as success even when the API returned `false`.
 
 ## [0.3.2] - 2026-10-16
 

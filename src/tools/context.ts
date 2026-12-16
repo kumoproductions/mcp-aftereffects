@@ -48,6 +48,7 @@ const CODE = `
             "AE.rect(shapeLayerOrGroup, [w,h], [x,y], {name, roundness, fill:[r,g,b], stroke, strokeWidth}) — group+path+style in one call",
             "AE.ellipse(shapeLayerOrGroup, [w,h], [x,y], {name, fill, stroke, strokeWidth})",
             "AE.ensureParentDir(path) — mkdir -p for an output file, returns the File",
+            "AE.renderQueue() — render the queue; use it instead of renderQueue.render(), which must not run inside the call's undo group",
             "AE.itemTypeName(item) — 'CompItem' | 'FootageItem' | 'FolderItem' | 'UnknownItem'",
             "AE.serializeItemSummary(item)",
             "AE.serializeLayerSummary(layer)",

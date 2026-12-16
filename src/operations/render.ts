@@ -38,7 +38,7 @@ registerOp({
   name: "render.start",
   category: "render",
   description:
-    "Start rendering the render queue. Blocks until complete. Missing output directories are created first (AE itself fails with 'Directory does not exist').",
+    "Start rendering the render queue. Blocks until complete. Missing output directories are created first (AE itself fails with 'Directory does not exist'). The render runs outside the call's undo group, so inside a batch.run the steps before and after it are separate undo steps.",
   params: [],
   toJsx() {
     return `
@@ -57,7 +57,8 @@ registerOp({
                     }
                 } catch (eDir) { /* creation failures surface from render() itself */ }
             }
-            rq.render();
+            // Not rq.render(): the render must run outside the undo group.
+            AE.renderQueue();
             return { ok: true, rendered: rq.numItems };
         `;
   },
@@ -532,7 +533,7 @@ registerOp({
   name: "render.variants",
   category: "render",
   description:
-    "Render the same comp several times with different property values — a slider that switches a state, a text that changes per version — in ONE call. Each variant sets its values (static properties only; keyed ones are refused), renders through a temporary queue item to outputPath with {name}/{index} substituted, then the original values are restored. Other queue items are not rendered. Blocks until done: raise timeoutMs.",
+    "Render the same comp several times with different property values — a slider that switches a state, a text that changes per version — in ONE call. Each variant sets its values (static properties only; keyed ones are refused), renders through a temporary queue item to outputPath with {name}/{index} substituted, then the original values are restored. Other queue items are not rendered. Blocks until done: raise timeoutMs. Do not undo right after it: the values are already back, and each render splits the call into separate undo steps, so an undo would re-apply the last variant.",
   params: [
     { name: "comp", type: "any", description: "Comp name or id", required: true },
     {
@@ -647,7 +648,7 @@ registerOp({
                         _om.file = AE.ensureParentDir(_path);
                         ${args.timeSpanStart !== undefined ? `_rqi.timeSpanStart = ${jsxVal(args.timeSpanStart)};` : ""}
                         ${args.timeSpanDuration !== undefined ? `_rqi.timeSpanDuration = ${jsxVal(args.timeSpanDuration)};` : ""}
-                        rq.render();
+                        AE.renderQueue();
                         _entry.status = String(_rqi.status);
                         _entry.outputPath = _om.file ? _om.file.fsName.replace(/\\\\/g, "/") : _path;
                         if (_rqi.status === RQItemStatus.ERR_STOPPED || _rqi.status === RQItemStatus.USER_STOPPED) { _entry.ok = false; _entry.error = "render stopped (" + _entry.status + ")"; }
