@@ -132,7 +132,12 @@ jobs:
         run: |
           set -eu
           VERSION="${GITHUB_REF_NAME#v}"
-          for i in $(seq 1 30); do
+          # Ten minutes, not five. npm serves the version list with
+          # `Cache-Control: max-age=300`, so a five-minute window can sit
+          # entirely inside one stale cache entry: 0.3.2 answered E404 for all
+          # thirty attempts although `npm publish` had already succeeded, and
+          # that release never reached the registry.
+          for i in $(seq 1 60); do
             if OUTPUT="$(npm view "@kumoproductions/mcp-aftereffects@${VERSION}" version 2>&1)"; then
               echo "npm has version ${VERSION}"
               exit 0
@@ -149,9 +154,10 @@ jobs:
                 ;;
             esac
             echo "waiting for npm to expose ${VERSION} (attempt $i)..."
-            [ "$i" -eq 30 ] || sleep 10
+            [ "$i" -eq 60 ] || sleep 10
           done
-          echo "::error::npm did not surface ${VERSION} within 5 minutes"
+          echo "$OUTPUT"
+          echo "::error::npm did not surface ${VERSION} within 10 minutes"
           exit 1
 
       - name: Skip if version already on MCP Registry
